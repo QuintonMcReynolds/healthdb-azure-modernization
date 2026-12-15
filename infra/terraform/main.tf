@@ -71,7 +71,7 @@ resource "azurerm_key_vault" "kv" {
   resource_group_name        = azurerm_resource_group.rg.name
   tenant_id                  = data.azurerm_client_config.current.tenant_id
   sku_name                   = "standard"
-  enable_rbac_authorization  = true
+  rbac_authorization_enabled = true
   purge_protection_enabled   = true # required for TDE with a customer-managed key
   soft_delete_retention_days = 7
   tags                       = var.tags
@@ -88,12 +88,13 @@ resource "azurerm_key_vault_key" "tde" {
   key_vault_id = azurerm_key_vault.kv.id
   key_type     = "RSA"
   key_size     = 3072
-  key_opts     = ["wrapKey", "unwrapKey", "get"]
+  key_opts     = ["wrapKey", "unwrapKey"]
   rotation_policy {
     automatic {
       time_before_expiry = "P30D"
     }
-    expire_after = "P1Y"
+    expire_after         = "P1Y"
+    notify_before_expiry = "P29D"
   }
   depends_on = [azurerm_role_assignment.deployer_kv_crypto]
 }
