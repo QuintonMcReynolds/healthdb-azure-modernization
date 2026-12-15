@@ -1,0 +1,36 @@
+# Manual deploy to Azure via OIDC (no stored secrets). Requires repo variables:
+# AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, SQL_ADMIN_GROUP_OBJECT_ID, BUDGET_EMAIL
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    environment: azure-demo   # add required reviewers on this environment
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_sql_admin_group_object_id: ${{ vars.SQL_ADMIN_GROUP_OBJECT_ID }}
+      TF_VAR_budget_alert_email: ${{ vars.BUDGET_EMAIL }}
+    defaults:
+      run: { working-directory: infra/terraform }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform init
+      - if: inputs.action == 'plan'
+        run: terraform plan
+      - if: inputs.action == 'apply'
+        run: terraform apply -auto-approve
+      - if: inputs.action == 'destroy'
+        run: terraform destroy -auto-approve

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+sql_admin_group_object_id = "00000000-0000-0000-0000-000000000000"
+budget_alert_email        = "you@example.com"
+# enable_failover_group   = true   # doubles compute cost

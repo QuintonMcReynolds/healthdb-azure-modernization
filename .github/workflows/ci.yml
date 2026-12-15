@@ -1,0 +1,60 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pytest ruff
+      - run: ruff check .
+      - run: pytest -q
+      - name: End-to-end migration rehearsal
+        run: python -m tools.demo_end_to_end
+      - name: Migration plan (dry run)
+        run: python -m tools.migrate_schema --dry-run
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: infra/terraform }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  sqlserver:
+    name: migrations on SQL Server 2022
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Ci-Only-Throwaway-9x!
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Ci-Only-Throwaway-9x!' -Q 'SELECT 1'"
+          --health-interval 10s --health-retries 15
+    env:
+      CONN: "Driver={ODBC Driver 18 for SQL Server};Server=127.0.0.1;Database=ClinicalDB;UID=sa;PWD=Ci-Only-Throwaway-9x!;TrustServerCertificate=yes"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pyodbc
+      - name: Create database
+        run: python -c "import pyodbc,os; c=pyodbc.connect(os.environ['CONN'].replace('Database=ClinicalDB','Database=master'),autocommit=True); c.execute('CREATE DATABASE ClinicalDB'); print('db created')"
+      - name: Apply migrations V001-V003
+        run: python -m tools.migrate_schema --conn "$CONN"
+      - name: Re-run is a no-op (idempotence + drift check)
+        run: python -m tools.migrate_schema --conn "$CONN"
+      - name: Partition switch procedure runs
+        run: python -c "import pyodbc,os; c=pyodbc.connect(os.environ['CONN'],autocommit=True); c.execute('EXEC clinical.usp_archive_oldest_observation_partition'); print('archive proc OK')"
